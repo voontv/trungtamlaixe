@@ -25,6 +25,10 @@ namespace Ttlaixe.Businesses
 
         Task<List<NguoiLxCoBanResponse>> GetThongTinCoBanByKhoaHocAsync(string maKhoaHoc);
 
+        Task<List<HocVienChuaHoanThanhTotNghiepResponse>> GetChuaHoanThanhTotNghiepAsync(string maKhoaHoc, string hangGplx);
+
+        Task<List<KhoaHocChuaHoanThanhTotNghiepResponse>> GetKhoaHocChuaHoanThanhTotNghiepAsync(DateTime? tuNgay, DateTime? denNgay, DateTime? ngayThi, string hangGplx);
+
         Task<List<NguoiLxThiResponse>> GetDanhSachSatHach(string MaSatHach);
 
         Task<NguoiLxResponse> GetThongTinNguoiLx(string maDk);
@@ -36,6 +40,87 @@ namespace Ttlaixe.Businesses
 
     public class NguoiLxesBusinesses : INguoiLxesBusinesses
     {
+        public async Task<List<KhoaHocChuaHoanThanhTotNghiepResponse>> GetKhoaHocChuaHoanThanhTotNghiepAsync(DateTime? tuNgay, DateTime? denNgay, DateTime? ngayThi, string hangGplx)
+        {
+            var tu = tuNgay?.Date;
+            var den = denNgay?.Date.AddDays(1);
+            var gioiHanThi = ngayThi?.Date.AddDays(2);
+            hangGplx = string.IsNullOrWhiteSpace(hangGplx) ? null : hangGplx.Trim();
+            var query = from hs in _context.NguoiLxHoSos.AsNoTracking()
+                        join nl in _context.NguoiLxes.AsNoTracking() on hs.MaDk equals nl.MaDk
+                        join kh in _context.KhoaHocs.AsNoTracking() on hs.MaKhoaHoc equals kh.MaKh
+                        where hs.TrangThai == true
+                            && (hs.DiemKqlyThuyet == null || hs.DiemKqmoPhong == null
+                                || hs.DiemKqhinh == null || hs.DiemKqtienLui == null || hs.DiemKqthucHanh == null)
+                            && (tu == null || kh.NgayBg >= tu)
+                            && (den == null || kh.NgayBg < den)
+                            && (gioiHanThi == null || kh.NgayBg < gioiHanThi)
+                            && (hangGplx == null || hs.HangGplx == hangGplx)
+                        group hs by new { kh.MaKh, kh.TenKh, kh.HangDt, kh.NgayBg } into g
+                        orderby g.Key.NgayBg descending, g.Key.MaKh
+                        select new KhoaHocChuaHoanThanhTotNghiepResponse
+                        {
+                            MaKhoaHoc = g.Key.MaKh,
+                            TenKhoaHoc = g.Key.TenKh,
+                            HangDaoTao = g.Key.HangDt,
+                            NgayBeGiang = g.Key.NgayBg,
+                            SoHocVien = g.Count()
+                        };
+            var khoaHocs = await query.ToListAsync();
+            if (khoaHocs.Count == 0) return khoaHocs;
+
+            // Query by chunks to stay below SQL Server's parameter limit.
+            var hocViens = new List<HocVienChuaHoanThanhTotNghiepResponse>();
+            for (var i = 0; i < khoaHocs.Count; i += 500)
+            {
+                var maKhoaHocs = khoaHocs.Skip(i).Take(500).Select(x => x.MaKhoaHoc).ToList();
+                hocViens.AddRange(await QueryHocVienChuaHoanThanhTotNghiep(maKhoaHocs, hangGplx).ToListAsync());
+            }
+            var theoKhoa = hocViens.ToLookup(x => x.MaKhoaHoc, StringComparer.OrdinalIgnoreCase);
+            foreach (var khoa in khoaHocs)
+            {
+                khoa.HocViens = theoKhoa[khoa.MaKhoaHoc].ToList();
+                for (var i = 0; i < khoa.HocViens.Count; i++) khoa.HocViens[i].Stt = i + 1;
+                khoa.SoHocVien = khoa.HocViens.Count;
+            }
+            return khoaHocs;
+        }
+
+        public async Task<List<HocVienChuaHoanThanhTotNghiepResponse>> GetChuaHoanThanhTotNghiepAsync(string maKhoaHoc, string hangGplx)
+        {
+            hangGplx = string.IsNullOrWhiteSpace(hangGplx) ? null : hangGplx.Trim();
+            var result = await QueryHocVienChuaHoanThanhTotNghiep(new List<string> { maKhoaHoc }, hangGplx).ToListAsync();
+            for (var i = 0; i < result.Count; i++)
+                result[i].Stt = i + 1;
+            return result;
+        }
+
+        private IQueryable<HocVienChuaHoanThanhTotNghiepResponse> QueryHocVienChuaHoanThanhTotNghiep(List<string> maKhoaHocs, string hangGplx)
+        {
+            return from hs in _context.NguoiLxHoSos.AsNoTracking()
+                          join nl in _context.NguoiLxes.AsNoTracking() on hs.MaDk equals nl.MaDk
+                          join kh in _context.KhoaHocs.AsNoTracking() on hs.MaKhoaHoc equals kh.MaKh into courses
+                          from kh in courses.DefaultIfEmpty()
+                          join dv in _context.DmDvhcs.AsNoTracking()
+                              on new { MaDvhc = nl.NoiCtMaDvhc, MaDvql = nl.NoiCtMaDvql }
+                              equals new { dv.MaDvhc, dv.MaDvql } into locations
+                          from dv in locations.DefaultIfEmpty()
+                          where hs.TrangThai == true && maKhoaHocs.Contains(hs.MaKhoaHoc)
+                              && (hangGplx == null || hs.HangGplx == hangGplx)
+                              && (hs.DiemKqlyThuyet == null || hs.DiemKqmoPhong == null
+                                  || hs.DiemKqhinh == null || hs.DiemKqtienLui == null || hs.DiemKqthucHanh == null)
+                          orderby nl.TenNlx, nl.HoDemNlx, hs.MaDk
+                          select new HocVienChuaHoanThanhTotNghiepResponse
+                          {
+                              MaDk = hs.MaDk, HoVaTen = nl.HoVaTen, NgaySinh = nl.NgaySinh,
+                              HoDem = nl.HoDemNlx, Ten = nl.TenNlx, SoCccd = nl.SoCmt,
+                              DiaChiCuTru = nl.NoiCt, NoiCuTru = dv == null ? null : dv.TenDayDu,
+                              GhiChu = hs.GhiChu,
+                              MaKhoaHoc = hs.MaKhoaHoc, TenKhoaHoc = kh == null ? null : kh.TenKh,
+                              HangDaoTao = hs.HangDaoTao, HangGplx = hs.HangGplx
+                          };
+        }
+
         private readonly GplxCsdtContext _context;
         private readonly ITokenGenerator _tokenGenerator;
         private readonly IAuthenInfo _authenInfo;

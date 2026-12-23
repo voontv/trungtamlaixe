@@ -30,6 +30,26 @@ namespace Ttlaixe.Controllers
             return await _business.GetThongTinCoBanByKhoaHocAsync(maKH);
         }
 
+        /// <summary>Lấy học viên thiếu ít nhất một điểm tốt nghiệp theo khóa.</summary>
+        [HttpGet("chua-hoan-thanh-tot-nghiep/{maKH}")]
+        public async Task<IActionResult> GetChuaHoanThanhTotNghiep(string maKH, [FromQuery] string hangGplx = null)
+        {
+            return Ok(await _business.GetChuaHoanThanhTotNghiepAsync(maKH, hangGplx));
+        }
+
+        /// <summary>Lấy các khóa còn học viên thiếu ít nhất một điểm tốt nghiệp.</summary>
+        [HttpPost("khoa-hoc-chua-hoan-thanh-tot-nghiep")]
+        public async Task<IActionResult> GetKhoaHocChuaHoanThanhTotNghiep(
+            [FromBody] KhoaHocChuaHoanThanhTotNghiepRequest request)
+        {
+            if (request == null) return BadRequest("Vui lòng nhập bộ lọc.");
+            if (request.TuNgay.HasValue && request.DenNgay.HasValue && request.TuNgay.Value.Date > request.DenNgay.Value.Date)
+                return BadRequest("Từ ngày phải nhỏ hơn hoặc bằng đến ngày.");
+            if (request.DenNgay?.Date == DateTime.MaxValue.Date || request.NgayThi?.Date >= DateTime.MaxValue.Date.AddDays(-1))
+                return BadRequest("Ngày lọc vượt giới hạn hỗ trợ.");
+            return Ok(await _business.GetKhoaHocChuaHoanThanhTotNghiepAsync(request.TuNgay, request.DenNgay, request.NgayThi, request.HangGplx));
+        }
+
         [HttpGet("danh-sach-hoc-vien-sat-hach/{MaSatHach}")]
         public async Task<List<NguoiLxThiResponse>> GetThongTinThiSinhCoTheThiAsync(string MaSatHach)
         {

@@ -251,6 +251,16 @@ namespace Ttlaixe.Businesses
                         Message = "Không tìm thấy Mã học viên trong bảng NguoiLX_HoSo."
                     });
                 }
+                else if (!string.IsNullOrWhiteSpace(row.MaKhoaHoc)
+                    && !string.Equals(dbByMaDk[row.MaDk].MaKhoaHoc?.Trim(), row.MaKhoaHoc, StringComparison.OrdinalIgnoreCase))
+                {
+                    response.Errors.Add(new BangDiemImportIssue
+                    {
+                        ExcelRow = row.ExcelRow,
+                        MaDk = row.MaDk,
+                        Message = "Mã khóa học trong file không khớp với hồ sơ."
+                    });
+                }
             }
 
             // Cẩn trọng: nếu có MaDK sai/không tồn tại thì KHÔNG update nửa file.
@@ -307,6 +317,17 @@ namespace Ttlaixe.Businesses
                 if (row.DiemTrenDuong.HasValue)
                 {
                     SetHoSoColumnValue(hoSo, "DiemKQThucHanh", row.DiemTrenDuong.Value);
+                    hasChange = true;
+                }
+
+                if (row.DatSoGio.HasValue)
+                {
+                    SetHoSoColumnValue(hoSo, "TGThucHanhDuong", row.DatSoGio.Value);
+                    hasChange = true;
+                }
+                if (row.DatSoKm.HasValue)
+                {
+                    SetHoSoColumnValue(hoSo, "TongQDThucHanh", row.DatSoKm.Value);
                     hasChange = true;
                 }
 
@@ -398,6 +419,9 @@ namespace Ttlaixe.Businesses
                 {
                     ExcelRow = rowNumber,
                     MaDk = maDk.Trim(),
+                    MaKhoaHoc = header.MaKhoaHocColumn > 0 ? ReadCellText(worksheet.Cell(rowNumber, header.MaKhoaHocColumn)) : null,
+                    DatSoGio = header.DatSoGioColumn > 0 ? ReadNullableDouble(worksheet.Cell(rowNumber, header.DatSoGioColumn), rowNumber, "DAT số giờ", response) : null,
+                    DatSoKm = header.DatSoKmColumn > 0 ? ReadNullableDouble(worksheet.Cell(rowNumber, header.DatSoKmColumn), rowNumber, "DAT số km", response) : null,
                     DiemLyThuyet = ReadNullableDouble(
                         worksheet.Cell(rowNumber, header.DiemLyThuyetColumn),
                         rowNumber,
@@ -425,7 +449,7 @@ namespace Ttlaixe.Businesses
                         response)
                 };
 
-                var rawKetQua = ReadCellText(worksheet.Cell(rowNumber, header.KetQuaColumn));
+                var rawKetQua = header.KetQuaColumn > 0 ? ReadCellText(worksheet.Cell(rowNumber, header.KetQuaColumn)) : null;
                 row.KetLuanCsdt = MapExcelKetQua(rawKetQua, rowNumber, row.MaDk, response);
 
                 rows.Add(row);
@@ -470,17 +494,20 @@ namespace Ttlaixe.Businesses
             var toRow = Math.Min(lastRow, maDkHeader.Row + 6);
 
             var lyThuyet = FindHeader(ws, fromRow, toRow, lastColumn,
-                "LY THUYET", "DIEM LY THUYET");
+                "LY THUYET", "DIEM LY THUYET", "LT");
             var moPhong = FindHeader(ws, fromRow, toRow, lastColumn,
-                "MO PHONG", "DIEM MO PHONG");
+                "MO PHONG", "DIEM MO PHONG", "MP");
             var trongHinh = FindHeader(ws, fromRow, toRow, lastColumn,
-                "TRONG HINH", "DIEM TRONG HINH", "DIEM HINH");
+                "TRONG HINH", "DIEM TRONG HINH", "DIEM HINH", "TH");
             var chuChi = FindHeader(ws, fromRow, toRow, lastColumn,
-                "CHU CHI", "TIEN LUI", "DIEM CHU CHI", "DIEM TIEN LUI");
+                "CHU CHI", "TIEN LUI", "DIEM CHU CHI", "DIEM TIEN LUI", "CC");
             var trenDuong = FindHeader(ws, fromRow, toRow, lastColumn,
-                "TREN DUONG", "DIEM TREN DUONG", "THUC HANH TREN DUONG");
+                "TREN DUONG", "DIEM TREN DUONG", "THUC HANH TREN DUONG", "TD");
             var ketQua = FindHeader(ws, fromRow, toRow, lastColumn,
                 "KET QUA", "KET LUAN", "KET QUA KIEM TRA");
+            var maKhoaHoc = FindHeader(ws, fromRow, toRow, lastColumn, "MA KHOA HOC", "MA KHOA", "MA KH");
+            var datSoGio = FindHeader(ws, fromRow, toRow, lastColumn, "SO GIO", "SO GIO DAT");
+            var datSoKm = FindHeader(ws, fromRow, toRow, lastColumn, "SO KM", "SO KM DAT");
 
             var headerRows = new[]
             {
@@ -490,7 +517,7 @@ namespace Ttlaixe.Businesses
                 trongHinh?.Row ?? 0,
                 chuChi?.Row ?? 0,
                 trenDuong?.Row ?? 0,
-                ketQua?.Row ?? 0
+                ketQua?.Row ?? 0, maKhoaHoc?.Row ?? 0, datSoGio?.Row ?? 0, datSoKm?.Row ?? 0
             };
 
             map = new ExcelHeaderMap
@@ -499,6 +526,9 @@ namespace Ttlaixe.Businesses
                 MaDkHeaderRow = maDkHeader.Row,
                 DataStartRow = headerRows.Max() + 1,
                 MaDkColumn = maDkHeader.Column,
+                MaKhoaHocColumn = maKhoaHoc?.Column ?? 0,
+                DatSoGioColumn = datSoGio?.Column ?? 0,
+                DatSoKmColumn = datSoKm?.Column ?? 0,
                 DiemLyThuyetColumn = lyThuyet?.Column ?? 0,
                 DiemMoPhongColumn = moPhong?.Column ?? 0,
                 DiemTrongHinhColumn = trongHinh?.Column ?? 0,
@@ -796,6 +826,9 @@ namespace Ttlaixe.Businesses
             public int MaDkHeaderRow { get; set; }
             public int DataStartRow { get; set; }
             public int MaDkColumn { get; set; }
+            public int MaKhoaHocColumn { get; set; }
+            public int DatSoGioColumn { get; set; }
+            public int DatSoKmColumn { get; set; }
             public int DiemLyThuyetColumn { get; set; }
             public int DiemMoPhongColumn { get; set; }
             public int DiemTrongHinhColumn { get; set; }
@@ -813,7 +846,6 @@ namespace Ttlaixe.Businesses
                 if (DiemTrongHinhColumn <= 0) missing.Add("Trong hình");
                 if (DiemChuChiColumn <= 0) missing.Add("Chữ chi");
                 if (DiemTrenDuongColumn <= 0) missing.Add("Trên đường");
-                if (KetQuaColumn <= 0) missing.Add("KẾT QUẢ");
 
                 return missing;
             }
@@ -823,6 +855,9 @@ namespace Ttlaixe.Businesses
         {
             public int ExcelRow { get; set; }
             public string MaDk { get; set; }
+            public string MaKhoaHoc { get; set; }
+            public double? DatSoGio { get; set; }
+            public double? DatSoKm { get; set; }
             public double? DiemLyThuyet { get; set; }
             public double? DiemMoPhong { get; set; }
             public double? DiemTrongHinh { get; set; }
