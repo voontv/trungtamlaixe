@@ -26,6 +26,8 @@ namespace Ttlaixe.Businesses
         /// </summary>
         Task<bool> UpdateKetQuaDaoTaoAsync(NguoiLxHoSoKetQuaUpdateRequest request);
 
+        Task<int> CapNhatDiemTotNghiepAsync(CapNhatDiemTotNghiepRequest request);
+
         /// <summary>
         /// Import bảng điểm Excel. Mã học viên (MaDK) là khóa duy nhất.
         /// Header được dò theo tên trường, không phụ thuộc số dòng/số cột cố định.
@@ -46,6 +48,59 @@ namespace Ttlaixe.Businesses
         public NguoiLxHoSoesBusinesses(GplxCsdtContext context)
         {
             _context = context;
+        }
+
+        public async Task<int> CapNhatDiemTotNghiepAsync(CapNhatDiemTotNghiepRequest request)
+        {
+            if (request?.HocViens == null || request.HocViens.Count == 0 || request.HocViens.Count > 1000)
+                throw new BadRequestException("Danh sách phải có từ 1 đến 1000 học viên.");
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in request.HocViens)
+            {
+                if (row == null || string.IsNullOrWhiteSpace(row.MaDk) || string.IsNullOrWhiteSpace(row.MaKhoaHoc))
+                    throw new BadRequestException("Mỗi học viên phải có mã học viên và mã khóa học.");
+                row.MaDk = row.MaDk.Trim();
+                row.MaKhoaHoc = row.MaKhoaHoc.Trim();
+                if (!seen.Add(row.MaDk))
+                    throw new BadRequestException($"Mã học viên bị trùng trong danh sách: {row.MaDk}.");
+                var values = new[] { row.DiemLyThuyet, row.DiemMoPhong, row.DiemTrongHinh, row.DiemChuChi,
+                    row.DiemTrenDuong, row.DatSoGio, row.DatSoKm, row.GioThucHanhHinh, row.KmThucHanhHinh };
+                if (!values.Any(x => x.HasValue) || values.Any(x => x.HasValue && (double.IsNaN(x.Value) || double.IsInfinity(x.Value) || x.Value < 0)))
+                    throw new BadRequestException($"Học viên {row.MaDk} phải có ít nhất một giá trị hợp lệ, không âm.");
+            }
+
+            var ids = request.HocViens.Select(x => x.MaDk).ToList();
+            var hoSos = new List<NguoiLxHoSo>();
+            for (var i = 0; i < ids.Count; i += 500)
+            {
+                var chunk = ids.Skip(i).Take(500).ToList();
+                hoSos.AddRange(await _context.NguoiLxHoSos.Where(x => chunk.Contains(x.MaDk)).ToListAsync());
+            }
+            var byId = hoSos.ToDictionary(x => x.MaDk, StringComparer.OrdinalIgnoreCase);
+            foreach (var row in request.HocViens)
+            {
+                if (!byId.TryGetValue(row.MaDk, out var hs) || hs.TrangThai != true ||
+                    !string.Equals(hs.MaKhoaHoc?.Trim(), row.MaKhoaHoc, StringComparison.OrdinalIgnoreCase))
+                    throw new BadRequestException($"Không tìm thấy hồ sơ hiệu lực khớp mã học viên {row.MaDk} và mã khóa {row.MaKhoaHoc}.");
+            }
+
+            foreach (var row in request.HocViens)
+            {
+                var hs = byId[row.MaDk];
+                if (row.DiemLyThuyet.HasValue) hs.DiemKqlyThuyet = row.DiemLyThuyet;
+                if (row.DiemMoPhong.HasValue) hs.DiemKqmoPhong = row.DiemMoPhong;
+                if (row.DiemTrongHinh.HasValue) hs.DiemKqhinh = row.DiemTrongHinh;
+                if (row.DiemChuChi.HasValue) hs.DiemKqtienLui = row.DiemChuChi;
+                if (row.DiemTrenDuong.HasValue) hs.DiemKqthucHanh = row.DiemTrenDuong;
+                if (row.DatSoGio.HasValue) hs.TgthucHanhDuong = row.DatSoGio;
+                if (row.DatSoKm.HasValue) hs.TongQdthucHanh = row.DatSoKm;
+                if (row.GioThucHanhHinh.HasValue) hs.TgthucHanhHinh = row.GioThucHanhHinh;
+                if (row.KmThucHanhHinh.HasValue) hs.QdthucHanhHinh = row.KmThucHanhHinh;
+                hs.NgaySua = DateTime.Now;
+            }
+            await _context.SaveChangesAsync();
+            return request.HocViens.Count;
         }
 
         // =====================================================================

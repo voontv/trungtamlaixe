@@ -81,6 +81,38 @@ Các ô điểm và DAT để trống giữ nguyên giá trị cũ; nếu có s�
 
 Hệ thống kiểm tra lỗi điểm, mã trùng, hồ sơ không tồn tại và mã khóa không khớp trước khi lưu; nếu có lỗi thì không cập nhật phần còn lại của file. Kết quả trả về số dòng cập nhật, bỏ qua, lỗi và cảnh báo.
 
+## 4. Cập nhật điểm bằng JSON
+
+```http
+POST /api/NguoiLxHoSoes/cap-nhat-diem-tot-nghiep
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{
+  "hoc_viens": [
+    {
+      "ma_dk": "48012-20260915-000131",
+      "ma_khoa_hoc": "48012K261023",
+      "diem_ly_thuyet": 30,
+      "diem_mo_phong": 9.75,
+      "diem_trong_hinh": 85,
+      "diem_chu_chi": 7,
+      "diem_tren_duong": 95,
+      "dat_so_gio": null,
+      "dat_so_km": null,
+      "gio_thuc_hanh_hinh": 34,
+      "km_thuc_hanh_hinh": 120
+    }
+  ]
+}
+```
+
+Gửi một phần tử cho một học viên, hoặc nhiều phần tử cho tối đa 1.000 học viên. Mỗi dòng bắt buộc có mã học viên, mã khóa và ít nhất một giá trị số không âm. Các trường điểm hoặc DAT bỏ qua hay `null` giữ giá trị cũ; `0` được cập nhật. Không tự điền giờ/km theo hạng và không cập nhật kết luận, trạng thái xử lý, giấy tốt nghiệp hay BC2. Kiểm tra tất cả học viên hiệu lực, đúng khóa, không trùng và số hợp lệ trước khi lưu một lần; có lỗi thì không lưu danh sách. Thành công trả `so_hoc_vien`.
+
+Các trường `gio_thuc_hanh_hinh` và `km_thuc_hanh_hinh` lần lượt cập nhật `TGThucHanhHinh` và `QDThucHanhHinh`. Mapping điểm và DAT như bảng Excel ở trên. API yêu cầu xác thực như các API ghi dữ liệu khác.
+
 ## Chọn database
 
 Theo `GplxTenantProvider`, header `x-loai-xe: moto` chọn connection string `Gplx_XeMay`; không truyền hoặc giá trị khác chọn `Gplx_Oto`. Kiểm tra cấu hình tại môi trường đích trước khi chạy. Không sao chép `appsettings.json` trong workspace này sang môi trường khác: cấu hình kết nối là thay đổi môi trường riêng, không thuộc phần API bàn giao.
@@ -94,6 +126,9 @@ Theo `GplxTenantProvider`, header `x-loai-xe: moto` chọn connection string `Gp
 - `DTO/response/KhoaHocChuaHoanThanhTotNghiepResponse.cs`
 - `Businesses/NguoiLxHoSoesBusinesses.cs`
 - `Ttlaixe.Tests/BangDiemImportTests.cs`
+- `Controllers/NguoiLxHoSoesController.cs`
+- `DTO/request/CapNhatDiemTotNghiepRequest.cs`
+- `Ttlaixe.Tests/CapNhatDiemTotNghiepTests.cs`
 - Tài liệu này.
 
 Khi merge vào nhánh có thay đổi ở các file trên, giữ các xử lý hiện có và hợp nhất phần tương ứng; không ghi đè toàn bộ file một cách máy móc. API dùng các bảng hiện có, không có migration.
